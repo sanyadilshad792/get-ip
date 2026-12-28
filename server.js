@@ -47,7 +47,7 @@ app.get("/api/location", async (req, res) => {
     }
 
     // Fixed URL with slash and dollar sign
-    const lookupUrl = "https://ipwho.is" + encodeURIComponent(ip);
+    const lookupUrl = new URL(encodeURIComponent(ip), "https://ipwho.is").href;
 
     const response = await fetch(lookupUrl, {
       signal: AbortSignal.timeout(5000),
@@ -89,7 +89,6 @@ app.get("/api/location", async (req, res) => {
 
     res.json(locationPayload);
   } catch (error) {
-    // Logs the underlying network cause if fetch fails again
     console.error(
       "[LOCATION ERROR] Lookup failed:",
       error.message,
