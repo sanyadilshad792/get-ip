@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>IP Location Demonstration</title>
+
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: Arial, sans-serif;
+        background: #f3f4f6;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        margin: 0;
+        padding: 20px;
+      }
+
+      .container {
+        background: white;
+        padding: 30px;
+        border-radius: 14px;
+        width: 100%;
+        max-width: 450px;
+        text-align: center;
+        box-shadow: 0 5px 25px rgba(0, 0, 0, 0.08);
+      }
+
+      h2 {
+        color: #253b80;
+      }
+
+      p {
+        color: #555;
+        line-height: 1.6;
+      }
+
+      button {
+        background: #3d52a0;
+        color: white;
+        border: none;
+        padding: 13px 22px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 15px;
+        margin-top: 15px;
+      }
+
+      button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+
+      #result {
+        margin-top: 25px;
+        text-align: left;
+        line-height: 1.8;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="container">
+      <h2>IP Geolocation Demo</h2>
+
+      <p>
+        This demonstration estimates your approximate city, region and country
+        using your network IP address.
+      </p>
+
+      <p>
+        This is not GPS tracking. Your IP address will be processed by an
+        external geolocation provider. By clicking below, you agree to this
+        lookup.
+      </p>
+
+      <button id="lookupButton" onclick="getLocation()">
+        Check Approximate Location
+      </button>
+
+      <div id="result"></div>
+    </div>
+
+    <script>
+      async function getLocation() {
+        const button = document.getElementById("lookupButton");
+        const result = document.getElementById("result");
+
+        button.disabled = true;
+        result.textContent = "Checking approximate location...";
+
+        try {
+          const response = await fetch("/api/location");
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(data.error || "Lookup failed");
+          }
+
+          result.replaceChildren();
+
+          const heading = document.createElement("h3");
+          heading.textContent = "Approximate Location";
+
+          const details = [
+            ["City", data.city],
+            ["Region", data.region],
+            ["Country", data.country],
+          ];
+
+          result.appendChild(heading);
+
+          details.forEach(([label, value]) => {
+            const p = document.createElement("p");
+            p.textContent = `${label}: ${value || "Unavailable"}`;
+            result.appendChild(p);
+          });
+
+          const note = document.createElement("small");
+          note.textContent = data.note;
+          result.appendChild(note);
+        } catch (error) {
+          result.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      }
+    </script>
+  </body>
+</html>
