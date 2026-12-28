@@ -46,7 +46,10 @@ app.get("/api/location", async (req, res) => {
       });
     }
 
-    const response = await fetch(`https://ipwho.is{encodeURIComponent(ip)}`, {
+    // Fixed URL with slash and dollar sign
+    const lookupUrl = "https://ipwho.is" + encodeURIComponent(ip);
+
+    const response = await fetch(lookupUrl, {
       signal: AbortSignal.timeout(5000),
       headers: { Accept: "application/json" },
     });
@@ -75,7 +78,6 @@ app.get("/api/location", async (req, res) => {
       note: "This is an approximate network location.",
     };
 
-    // Log the captured location so it appears in your Render Logs tab
     console.log(
       "[LOCATION CAPTURED]",
       JSON.stringify({
@@ -87,7 +89,12 @@ app.get("/api/location", async (req, res) => {
 
     res.json(locationPayload);
   } catch (error) {
-    console.error("[LOCATION ERROR] Lookup failed:", error.message);
+    // Logs the underlying network cause if fetch fails again
+    console.error(
+      "[LOCATION ERROR] Lookup failed:",
+      error.message,
+      error.cause || "",
+    );
     res.status(500).json({ error: "Unable to retrieve location." });
   }
 });
