@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Location Demonstration</title>
+    <title>Exact Location</title>
 
     <style>
       * {
@@ -66,82 +66,32 @@
 
   <body>
     <div class="container">
-      <h2>Location Demo</h2>
+      <h2>Exact Location</h2>
 
       <p>
-        This demonstration checks your exact device location (with permission)
-        or estimates your approximate city, region, and country using your
-        network IP address.
+        Click below and allow location access when prompted to get your exact
+        device location.
       </p>
 
-      <p>
-        By clicking below, you agree to share your device GPS coordinates or
-        network IP for this lookup.
-      </p>
-
-      <button id="lookupButton" onclick="getLocation()">
-        Check My Location
+      <button id="lookupButton" onclick="getExactLocation()">
+        Get Exact Location
       </button>
 
       <div id="result"></div>
     </div>
 
     <script>
-      function renderLocation(data) {
-        const result = document.getElementById("result");
-        result.replaceChildren();
-
-        const heading = document.createElement("h3");
-        heading.textContent =
-          data.source === "GPS" ? "Exact Location" : "Approximate Location";
-
-        const details = [
-          ["City", data.city],
-          ["Region", data.region],
-          ["Country", data.country],
-        ];
-
-        result.appendChild(heading);
-
-        details.forEach(([label, value]) => {
-          const p = document.createElement("p");
-          p.textContent = `${label}: ${value || "Unavailable"}`;
-          result.appendChild(p);
-        });
-
-        const note = document.createElement("small");
-        note.textContent = data.note;
-        result.appendChild(note);
-      }
-
-      async function fetchIpFallback() {
-        const response = await fetch("/api/location");
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.error || "IP lookup failed");
-        }
-
-        renderLocation(data);
-      }
-
-      async function getLocation() {
+      function getExactLocation() {
         const button = document.getElementById("lookupButton");
         const result = document.getElementById("result");
 
-        button.disabled = true;
-        result.textContent = "Checking location...";
-
         if (!("geolocation" in navigator)) {
-          try {
-            await fetchIpFallback();
-          } catch (error) {
-            result.textContent = error.message;
-          } finally {
-            button.disabled = false;
-          }
+          result.textContent = "Geolocation is not supported by your browser.";
           return;
         }
+
+        button.disabled = true;
+        result.textContent = "Requesting GPS location...";
 
         navigator.geolocation.getCurrentPosition(
           async (position) => {
@@ -152,42 +102,55 @@
                 body: JSON.stringify({
                   latitude: position.coords.latitude,
                   longitude: position.coords.longitude,
+                  accuracy: position.coords.accuracy,
                 }),
               });
 
               const data = await response.json();
 
               if (!response.ok) {
-                throw new Error(data.error || "GPS lookup failed");
+                throw new Error(data.error || "Lookup failed");
               }
 
-              renderLocation(data);
-            } catch (error) {
-              // Fallback to IP if reverse-geocoding fails
-              try {
-                await fetchIpFallback();
-              } catch (fallbackErr) {
-                result.textContent = fallbackErr.message;
-              }
-            } finally {
-              button.disabled = false;
-            }
-          },
-          async () => {
-            // User denied GPS or GPS timed out -> fall back to IP lookup
-            result.textContent =
-              "GPS unavailable or denied. Checking approximate network location...";
-            try {
-              await fetchIpFallback();
+              result.replaceChildren();
+
+              const heading = document.createElement("h3");
+              heading.textContent = "Exact Location";
+              result.appendChild(heading);
+
+              const details = [
+                ["City", data.city],
+                ["Region", data.region],
+                ["Country", data.country],
+                ["Address", data.fullAddress],
+                ["Coordinates", `${data.latitude}, ${data.longitude}`],
+              ];
+
+              details.forEach(([label, value]) => {
+                const p = document.createElement("p");
+                p.textContent = `${label}: ${value || "Unavailable"}`;
+                result.appendChild(p);
+              });
             } catch (error) {
               result.textContent = error.message;
             } finally {
               button.disabled = false;
             }
           },
+          (error) => {
+            button.disabled = false;
+            if (error.code === error.PERMISSION_DENIED) {
+              result.textContent =
+                "Location permission denied. Please enable location access in your browser settings.";
+            } else if (error.code === error.POSITION_UNAVAILABLE) {
+              result.textContent = "GPS signal unavailable.";
+            } else {
+              result.textContent = "Location request timed out. Try again.";
+            }
+          },
           {
             enableHighAccuracy: true,
-            timeout: 8000,
+            timeout: 10000,
             maximumAge: 0,
           },
         );
