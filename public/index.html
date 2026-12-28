@@ -96,22 +96,61 @@
         navigator.geolocation.getCurrentPosition(
           async (position) => {
             try {
-              const response = await fetch("/api/exact-location", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  latitude: position.coords.latitude,
-                  longitude: position.coords.longitude,
-                  accuracy: position.coords.accuracy,
-                }),
-              });
+              const latitude = position.coords.latitude;
+              const longitude = position.coords.longitude;
+              const accuracyMeters = Math.round(position.coords.accuracy);
 
-              const data = await response.json();
+              let geoData = {};
 
-              if (!response.ok) {
-                throw new Error(data.error || "Lookup failed");
+              // 1. Reverse geocode directly from browser (safe URL construction)
+              try {
+                const base = [
+                  "https:/",
+                  "api.bigdatacloud.net",
+                  "data",
+                  "reverse-geocode-client",
+                ].join("/");
+
+                const geoUrl = new URL(base);
+                geoUrl.searchParams.set("latitude", String(latitude));
+                geoUrl.searchParams.set("longitude", String(longitude));
+                geoUrl.searchParams.set("localityLanguage", "en");
+
+                const geoRes = await fetch(geoUrl.href);
+                if (geoRes.ok) {
+                  geoData = await geoRes.json();
+                }
+              } catch (geoErr) {
+                console.warn("Reverse geocode skipped:", geoErr.message);
               }
 
+              const adminParts = (geoData.localityInfo?.administrative || [])
+                .map((item) => item.name)
+                .filter(Boolean);
+
+              const payload = {
+                city: geoData.locality || geoData.city || "Unknown",
+                region: geoData.principalSubdivision || "Unknown",
+                country: geoData.countryName || "Unknown",
+                fullAddress:
+                  [...new Set(adminParts)].join(", ") || "Unavailable",
+                latitude,
+                longitude,
+                accuracyMeters,
+              };
+
+              // 2. Send exact location to Render backend for logging
+              const logRes = await fetch("/api/exact-location", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+
+              if (!logRes.ok) {
+                throw new Error("Failed to log location on server.");
+              }
+
+              // 3. Display on screen
               result.replaceChildren();
 
               const heading = document.createElement("h3");
@@ -119,16 +158,16 @@
               result.appendChild(heading);
 
               const details = [
-                ["City", data.city],
-                ["Region", data.region],
-                ["Country", data.country],
-                ["Address", data.fullAddress],
-                ["Coordinates", `${data.latitude}, ${data.longitude}`],
+                ["City", payload.city],
+                ["Region", payload.region],
+                ["Country", payload.country],
+                ["Address", payload.fullAddress],
+                ["Coordinates", `${payload.latitude}, ${payload.longitude}`],
               ];
 
               details.forEach(([label, value]) => {
                 const p = document.createElement("p");
-                p.textContent = `${label}: ${value || "Unavailable"}`;
+                p.textContent = `${label}: ${value}`;
                 result.appendChild(p);
               });
             } catch (error) {
