@@ -4,15 +4,13 @@ const path = require("path");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-if (process.env.NODE_ENV === "production") {
-  app.set("trust proxy", 1);
-}
-
+app.set("trust proxy", true);
 app.disable("x-powered-by");
 app.use(express.static(path.join(__dirname, "public")));
 
 function normalizeIp(rawIp = "") {
-  return rawIp.startsWith("::ffff:") ? rawIp.slice(7) : rawIp;
+  const firstIp = rawIp.split(",")[0].trim();
+  return firstIp.startsWith("::ffff:") ? firstIp.slice(7) : firstIp;
 }
 
 function isLoopbackOrPrivate(ip) {
@@ -29,19 +27,26 @@ function isLoopbackOrPrivate(ip) {
 
 app.get("/api/location", async (req, res) => {
   try {
-    const ip = normalizeIp(req.ip);
+    const rawIp =
+      req.headers["cf-connecting-ip"] ||
+      req.headers["x-forwarded-for"] ||
+      req.ip;
+
+    const ip = normalizeIp(rawIp);
 
     if (!ip) {
+      console.warn("[LOCATION] Could not determine network IP.");
       return res.status(400).json({ error: "Could not determine network IP." });
     }
 
     if (isLoopbackOrPrivate(ip)) {
+      console.warn(`[LOCATION] Private IP blocked: ${ip}`);
       return res.status(400).json({
-        error: "Local or private IP addresses cannot be geolocated.",
+        error: `Local or private IP addresses cannot be geolocated (${ip}).`,
       });
     }
 
-    const response = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
+    const response = await fetch(`https://ipwho.is{encodeURIComponent(ip)}`, {
       signal: AbortSignal.timeout(5000),
       headers: { Accept: "application/json" },
     });
@@ -53,12 +58,14 @@ app.get("/api/location", async (req, res) => {
     const data = await response.json();
 
     if (!data.success) {
-      return res
-        .status(400)
-        .json({ error: "Location could not be estimated." });
+      console.warn(`[LOCATION] Lookup failed for ${ip}: ${data.message}`);
+      return res.status(400).json({
+        error: data.message || "Location could not be estimated.",
+      });
     }
 
-    res.json({
+    const locationPayload = {
+      ip,
       city: data.city,
       region: data.region,
       country: data.country,
@@ -66,9 +73,21 @@ app.get("/api/location", async (req, res) => {
       latitude: data.latitude,
       longitude: data.longitude,
       note: "This is an approximate network location.",
-    });
+    };
+
+    // Log the captured location so it appears in your Render Logs tab
+    console.log(
+      "[LOCATION CAPTURED]",
+      JSON.stringify({
+        timestamp: new Date().toISOString(),
+        device: req.headers["user-agent"] || "Unknown",
+        ...locationPayload,
+      }),
+    );
+
+    res.json(locationPayload);
   } catch (error) {
-    console.error("Lookup failed:", error.message);
+    console.error("[LOCATION ERROR] Lookup failed:", error.message);
     res.status(500).json({ error: "Unable to retrieve location." });
   }
 });
