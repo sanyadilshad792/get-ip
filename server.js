@@ -6,6 +6,7 @@ const PORT = process.env.PORT || 3000;
 
 app.set("trust proxy", true);
 app.disable("x-powered-by");
+app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
 
 function normalizeIp(rawIp = "") {
@@ -25,6 +26,68 @@ function isLoopbackOrPrivate(ip) {
   );
 }
 
+// Route 1: Exact GPS Location (Bypasses VPNs/Proxies/Cell Towers)
+app.post("/api/exact-location", async (req, res) => {
+  try {
+    const { latitude, longitude } = req.body;
+
+    if (typeof latitude !== "number" || typeof longitude !== "number") {
+      return res.status(400).json({ error: "Invalid GPS coordinates." });
+    }
+
+    const nominatimUrl = new URL("https://openstreetmap.org");
+    nominatimUrl.searchParams.set("format", "jsonv2");
+    nominatimUrl.searchParams.set("lat", latitude);
+    nominatimUrl.searchParams.set("lon", longitude);
+
+    const response = await fetch(nominatimUrl.href, {
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "LocationDemoApp/1.0",
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`Reverse geocode status ${response.status}`);
+    }
+
+    const data = await response.json();
+    const addr = data.address || {};
+
+    const locationPayload = {
+      source: "GPS",
+      city:
+        addr.city ||
+        addr.town ||
+        addr.suburb ||
+        addr.village ||
+        addr.county ||
+        "Unknown",
+      region: addr.state || "Unknown",
+      country: addr.country || "Unknown",
+      latitude,
+      longitude,
+      note: "Exact device location via browser GPS.",
+    };
+
+    console.log(
+      "[GPS LOCATION CAPTURED]",
+      JSON.stringify({
+        timestamp: new Date().toISOString(),
+        device: req.headers["user-agent"] || "Unknown",
+        ...locationPayload,
+      }),
+    );
+
+    res.json(locationPayload);
+  } catch (error) {
+    console.error("[GPS LOCATION ERROR]", error.message);
+    res.status(500).json({ error: "Unable to determine exact location." });
+  }
+});
+
+// Route 2: Fallback IP Location
 app.get("/api/location", async (req, res) => {
   try {
     const rawIp =
@@ -46,7 +109,6 @@ app.get("/api/location", async (req, res) => {
       });
     }
 
-    // Fixed URL with slash and dollar sign
     const lookupUrl = new URL(encodeURIComponent(ip), "https://ipwho.is").href;
 
     const response = await fetch(lookupUrl, {
@@ -67,19 +129,25 @@ app.get("/api/location", async (req, res) => {
       });
     }
 
+    const isProxyOrHosting = data.connection?.type === "hosting";
+
     const locationPayload = {
+      source: "IP",
       ip,
       city: data.city,
       region: data.region,
       country: data.country,
       countryCode: data.country_code,
+      isp: data.connection?.isp || "Unknown",
       latitude: data.latitude,
       longitude: data.longitude,
-      note: "This is an approximate network location.",
+      note: isProxyOrHosting
+        ? `Approximate network location (routed via ${data.connection.isp} proxy/VPN).`
+        : "This is an approximate network location.",
     };
 
     console.log(
-      "[LOCATION CAPTURED]",
+      "[IP LOCATION CAPTURED]",
       JSON.stringify({
         timestamp: new Date().toISOString(),
         device: req.headers["user-agent"] || "Unknown",
